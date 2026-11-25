@@ -51,7 +51,6 @@ impl Font {
     }
 
     /// Advance width of `text` in pixels, without drawing it.
-    #[allow(dead_code)] // not used by askpass/
     pub fn measure(&self, text: &str) -> u32 {
         let scaled = self.inner.as_scaled(self.px_scale());
         text.chars().map(|c| scaled.h_advance(scaled.glyph_id(c))).sum::<f32>().round() as u32

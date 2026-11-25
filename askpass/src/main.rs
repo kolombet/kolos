@@ -31,9 +31,16 @@ use wayland_client::{
 
 use font::Font;
 
+// Minimum box size; the box grows to fit a longer prompt (see AskPass::layout).
 const BOX_WIDTH: u32 = 420;
 const BOX_HEIGHT: u32 = 140;
 const FONT_SIZE: f32 = 18.0;
+const PAD: u32 = 24;
+// Gap between the box and the screen edge when a long prompt widens it.
+const SCREEN_MARGIN: u32 = 32;
+const LINE_HEIGHT: u32 = FONT_SIZE as u32 + 8;
+// Gap between the last prompt line and the dots.
+const DOTS_GAP: u32 = 16;
 
 const BOX_RADIUS: i64 = 14;
 
@@ -210,10 +217,26 @@ impl AskPass {
             }
     }
 
+    /// Box size and prompt lines: as wide as the prompt (at least BOX_WIDTH), capped at the
+    /// screen width minus SCREEN_MARGIN on each side; a prompt longer than that wraps at word
+    /// boundaries and the box grows taller instead.
+    fn layout(&self) -> (u32, u32, Vec<String>) {
+        let max_box_w = self.width.saturating_sub(2 * SCREEN_MARGIN).max(BOX_WIDTH);
+        let lines = wrap(&self.font, &self.prompt, max_box_w - 2 * PAD);
+        let text_w = lines.iter().map(|l| self.font.measure(l)).max().unwrap_or(0);
+        let box_w = (text_w + 2 * PAD).clamp(BOX_WIDTH, max_box_w);
+        let content_h = PAD + (lines.len() as u32 - 1) * LINE_HEIGHT + FONT_SIZE as u32 + DOTS_GAP
+            + FONT_SIZE as u32 + PAD;
+        (box_w, content_h.max(BOX_HEIGHT), lines)
+    }
+
     fn draw(&mut self, qh: &QueueHandle<Self>) {
         let width = self.width;
         let height = self.height;
         let stride = width as i32 * 4;
+        let (box_w, box_h, lines) = self.layout();
+        let dot = "\u{2022}";
+        let dot_w = self.font.measure(dot).max(1);
 
         let (buffer, canvas) = self
             .pool
@@ -223,35 +246,41 @@ impl AskPass {
         let pixels: &mut [u32] = bytemuck::cast_slice_mut(canvas);
         pixels.fill(0);
 
-        let box_x = width.saturating_sub(BOX_WIDTH) / 2;
-        let box_y = height.saturating_sub(BOX_HEIGHT) / 2;
+        let box_x = width.saturating_sub(box_w) / 2;
+        let box_y = height.saturating_sub(box_h) / 2;
 
-        for y in box_y..(box_y + BOX_HEIGHT).min(height) {
-            for x in box_x..(box_x + BOX_WIDTH).min(width) {
+        for y in box_y..(box_y + box_h).min(height) {
+            for x in box_x..(box_x + box_w).min(width) {
                 let (lx, ly) = ((x - box_x) as i64, (y - box_y) as i64);
-                if !in_rounded_rect(lx, ly, BOX_WIDTH as i64, BOX_HEIGHT as i64, BOX_RADIUS) {
+                if !in_rounded_rect(lx, ly, box_w as i64, box_h as i64, BOX_RADIUS) {
                     continue;
                 }
                 pixels[(y * width + x) as usize] = argb_a(COLOR_BG, BG_ALPHA);
             }
         }
 
-        let pad = 24;
-        self.font.render(
-            &self.prompt,
-            COLOR_PROMPT,
-            font::Canvas { pixels, width, height },
-            box_x + pad,
-            box_y + pad,
-        );
+        let mut text_y = box_y + PAD;
+        for line in &lines {
+            self.font.render(
+                line,
+                COLOR_PROMPT,
+                font::Canvas { pixels, width, height },
+                box_x + PAD,
+                text_y,
+            );
+            text_y += LINE_HEIGHT;
+        }
 
-        let dots: String = "\u{2022}".repeat(self.buffer.chars().count());
+        // Only as many dots as fit inside the box; the count past that isn't shown.
+        let text_w = box_w - 2 * PAD;
+        let max_dots = (text_w / dot_w) as usize;
+        let dots: String = dot.repeat(self.buffer.chars().count().min(max_dots));
         self.font.render(
             &dots,
             COLOR_DOTS,
             font::Canvas { pixels, width, height },
-            box_x + pad,
-            box_y + pad + FONT_SIZE as u32 + 16,
+            box_x + PAD,
+            text_y - LINE_HEIGHT + FONT_SIZE as u32 + DOTS_GAP,
         );
 
         self.layer.wl_surface().damage_buffer(0, 0, width as i32, height as i32);
@@ -261,6 +290,33 @@ impl AskPass {
         buffer.attach_to(self.layer.wl_surface()).expect("buffer attach failed");
         self.layer.commit();
     }
+}
+
+/// Splits `text` into lines no wider than `max_w`, breaking at spaces; a single word wider
+/// than `max_w` is broken between characters. Always returns at least one line.
+fn wrap(font: &Font, text: &str, max_w: u32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        if font.measure(&candidate) <= max_w {
+            line = candidate;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        for c in word.chars() {
+            line.push(c);
+            if font.measure(&line) > max_w && line.chars().count() > 1 {
+                line.pop();
+                lines.push(std::mem::take(&mut line));
+                line.push(c);
+            }
+        }
+    }
+    lines.push(line);
+    lines
 }
 
 fn argb_a(color: (u8, u8, u8), a: u8) -> u32 {
