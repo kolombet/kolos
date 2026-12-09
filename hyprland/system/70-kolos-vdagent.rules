@@ -1,0 +1,4 @@
+# kolos-vdagent (vdagent/): let the logged-in seat user open the SPICE agent
+# port, so the clipboard agent runs as that user, with no root daemon.
+# Must sort before 73-seat-late.rules, which turns the uaccess tag into an ACL.
+SUBSYSTEM=="virtio-ports", ATTR{name}=="com.redhat.spice.0", TAG+="uaccess"

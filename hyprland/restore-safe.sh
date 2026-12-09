@@ -107,6 +107,14 @@ echo "==> Building bar/ (kolos-bar, the status bar)"
 cargo build --release --manifest-path "$SCRIPT_DIR/../bar/Cargo.toml"
 install -Dm755 "$SCRIPT_DIR/../bar/target/release/kolos-bar" "$USER_HOME/.local/bin/kolos-bar"
 
+echo "==> Building vdagent/ (kolos-vdagent, VM clipboard sharing without spice-vdagent/GTK)"
+cargo build --release --manifest-path "$SCRIPT_DIR/../vdagent/Cargo.toml"
+install -Dm755 "$SCRIPT_DIR/../vdagent/target/release/kolos-vdagent" "$USER_HOME/.local/bin/kolos-vdagent"
+# Let the seat user open the SPICE agent port (a no-op on real hardware).
+$PRIV install -Dm644 "$SCRIPT_DIR/system/70-kolos-vdagent.rules" /etc/udev/rules.d/70-kolos-vdagent.rules
+$PRIV udevadm control --reload
+$PRIV udevadm trigger --action=change --subsystem-match=virtio-ports || true
+
 echo "==> SSH agent (OpenSSH ssh-agent + kolos-askpass instead of gcr-ssh-agent)"
 if [[ "$(id -u)" != "0" ]]; then
     systemctl --user disable --now gcr-ssh-agent.socket gcr-ssh-agent.service 2>/dev/null || true

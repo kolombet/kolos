@@ -1,0 +1,14 @@
+[package]
+name = "kolos-vdagent"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+calloop = "0.14"
+calloop-wayland-source = "0.4"
+env_logger = "0.11.11"
+libc = "0.2"
+log = "0.4.34"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
