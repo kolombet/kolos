@@ -3,7 +3,8 @@ WORKSPACE=$(hyprctl activeworkspace -j | jq '.id')
 STATEFILE="/tmp/hypr_float_ws_$WORKSPACE"
 
 # Save current positions/sizes before tiling
-hyprctl clients -j | jq -c ".[] | select(.workspace.id == $WORKSPACE) | {address, x: .at[0], y: .at[1], w: .size[0], h: .size[1]}" > "$STATEFILE"
+# Skip swallowed (hidden) terminals: dispatching on them can crash Hyprland.
+hyprctl clients -j | jq -c "[.[].swallowing] as \$s | .[] | select(.workspace.id == $WORKSPACE and (.hidden | not)) | select(.address as \$a | \$s | index(\$a) | not) | {address, x: .at[0], y: .at[1], w: .size[0], h: .size[1]}" > "$STATEFILE"
 
 # Tile all floating windows
 LUA=""

@@ -14,4 +14,6 @@ for i in "${!monitors[@]}"; do
     args+=(-o "${monitors[$i]}" -i "$wp" -m fill)
 done
 
-swaybg "${args[@]}" &disown
+# The session hands an ambient capability (cap_wake_alarm) to everything it starts. bwrap, which
+# swaybg's image loader runs in, refuses to start with one, and swaybg then shows plain black.
+setpriv --ambient-caps=-all swaybg "${args[@]}" &disown

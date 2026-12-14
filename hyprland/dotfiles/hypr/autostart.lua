@@ -2,14 +2,18 @@
 -- hyprland.start fires once per session (not on `hyprctl reload`), matching
 -- the old exec-once semantics.
 hl.on("hyprland.start", function()
-    hl.exec_cmd("kolos-bar & kolos-vdagent & ~/.config/hypr/randomwallpaper.sh & hyprctl setcursor Bibata-Modern-Classic 24")
+    hl.exec_cmd("kolos-bar & kolos-vdagent & ~/.config/hypr/randomwallpaper.sh & ~/.config/hypr/wallpaper-hotplug.py & hyprctl setcursor " .. cursor_theme .. " 24")
+    -- Pocknix handhelds: controller shortcuts off InputPlumber's virtual pad (needs python-evdev).
+    if is_pocknix then
+        hl.exec_cmd("~/.config/hypr/gamepad-shortcuts.py")
+    end
+    -- RP6: turn the AMOLED panel off while an external monitor is connected (burn-in).
+    if is_rp6 then
+        hl.exec_cmd("~/.config/hypr/internal-panel-off.py")
+    end
     -- Uncomment to autostart the NetworkManager tray applet:
     -- hl.exec_cmd("nm-applet &")
 
-    -- Hand the RP6's Plasma Mobile env (envs.lua) to D-Bus/systemd-activated KDE apps too.
-    if kde_mobile then
-        hl.exec_cmd("dbus-update-activation-environment --systemd " .. table.concat(kde_mobile_env, " "))
-    end
     hl.exec_cmd("hypridle")
     hl.exec_cmd("hyprsunset")
 end)

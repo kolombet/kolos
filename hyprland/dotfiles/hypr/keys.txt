@@ -7,6 +7,7 @@ editor        Mod+E
 zed           Mod+Z
 files         Mod+Y
 menu          Mod+D
+oxy-os        Mod+A
 
 # windows
 close         Mod+Backspace
@@ -29,13 +30,30 @@ move window   Mod+Shift+1..0
 move          Mod+Arrows  (or U/I/P, H/J/K/L)
 
 # media (bare, no Fn)
-brightness    F1/F2
+brightness    F1/F2  (or Mod+F5 / Mod+F6)
 kbd backlight F5/F6
 mute          F10
 volume        F11/F12
 
 # session
 logout        Mod+Shift+E
+steam mode    Mod+Shift+G  (Pocknix; closes all apps)
+power profile Mod+Shift+Up / Mod+Shift+Down  (Pocknix; faster/slower)
+
+# Pocknix controller (not in fullscreen or games, except kill below)
+workspace     Select+L1 / Select+R1
+window        L2 / R2
+oxy-os mode   Guide+L1  (closes all apps; in oxy-os, HYPRLAND/STEAM switch back)
+steam mode    Guide+R1  (closes all apps)
+kill          Guide+Y   (works even over a frozen/fullscreen game)
+terminal      Select+A  (new oxy-term window)
+menu          Select+B  (toggle; in menu: A open, B close, X pin, LB/RB letter, Y search)
+fullscreen    Select+X
+close window  Select+Y  (graceful; Guide+Y kills)
+brightness    Select+D-pad Up/Down  (hold to repeat; works in games)
+volume        Select+D-pad Left/Right  (hold to repeat; works in games)
+power         Guide+D-pad Up/Down  (faster/slower profile; works in games)
+this sheet    Select+Start
 
 # this sheet
 toggle        Mod+` / Mod+/ / Mod+F1

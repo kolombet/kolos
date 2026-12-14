@@ -38,20 +38,6 @@ suffix, so give the rule that name while testing) and a GTK window logging
 touch coordinates: the panel's native top-left lands at the screen's
 top-right, matching how `transform = 1` draws the picture.
 
-## KDE apps in touch mode on the RP6
-
-On the Retroid Pocket 6, KDE/Kirigami apps (Discover, System Settings,
-Angelfish, ...) should flick-scroll by touch like under Plasma Mobile. Plasma
-Mobile does that with nothing compositor-side: `startplasmamobile` exports
-`QT_QUICK_CONTROLS_STYLE=org.kde.breeze`, `QT_QUICK_CONTROLS_MOBILE=true`,
-`PLASMA_PLATFORM=phone:handset` and friends, and KWin reports tablet mode over
-D-Bus. `envs.lua` sets the same vars plus `KDE_KIRIGAMI_TABLET_MODE=1` (there's
-no KWin to report it), only when `/sys/firmware/devicetree/base/model`
-contains "Retroid Pocket 6", so other machines keep the desktop layout.
-`autostart.lua` passes them on to D-Bus/systemd-activated apps through
-`dbus-update-activation-environment`. QtWidgets apps (Dolphin, Konsole, Kate)
-don't flick-scroll here, and don't under Plasma Mobile either.
-
 ## Suspend-on-idle is laptop-only
 
 `hypridle.conf`'s 10-minute idle listener runs `systemctl suspend` — correct
@@ -106,6 +92,41 @@ Not part of `restore.sh`: install by hand with `kolos-desktop/install.sh`
 (sudo, copies both into `/usr/bin`). Because that's package-owned territory,
 a Pocknix update that reinstalls upstream `pocknix-desktop` would overwrite
 it; re-run `install.sh` if desktop mode starts falling back to game mode.
+
+### Pocknix handhelds (`is_pocknix`, `is_rp6`)
+
+The Hyprland config is shared between the MacBook and the Pocknix handheld
+(Retroid Pocket 6). `envs.lua` sets two global flags the other files read:
+`is_pocknix` (`/etc/os-release` NAME starts with "Pocknix": anything the OS
+provides, on whichever handheld runs it) and `is_rp6` (device-tree model
+contains "Retroid Pocket 6": that device's own hardware). Only these are
+gated:
+
+- `gamepad-shortcuts.py` (`is_pocknix`, from `autostart.lua`): Hyprland
+  binds only see keyboards and mice, and InputPlumber publishes the
+  handheld's controls as a virtual Xbox pad, so this reads that pad with
+  python-evdev and dispatches the same actions as `bindings.lua`. The
+  shortcuts are listed in `keys.txt` under "Pocknix controller".
+- `Mod+Shift+G` (Steam game mode via `steamos-session-select gamescope`)
+  and `Mod+Shift+Up`/`Down` (power profile via `perf-profile.sh`), both
+  `is_pocknix`, in `bindings.lua`.
+- `internal-panel-off.py` (`is_rp6`): AMOLED burn-in protection, disables
+  `DSI-1` while a real external monitor is connected and restores it after.
+  Its `ENABLE` string must match the DSI-1 block in that machine's
+  `monitors.lua`.
+
+Not gated, since they help anywhere: `wallpaper-hotplug.py` (reruns
+`randomwallpaper.sh` on monitor hotplug; swaybg only covers outputs present
+at startup), `randomwallpaper.sh` dropping ambient capabilities before
+`swaybg` (the Pocknix session hands out `cap_wake_alarm`, and the bwrap
+sandbox swaybg's image loader uses refuses to start with one, leaving the
+wallpaper black), and `envs.lua`'s cursor fallback (Bibata, else Adwaita),
+`~/.local/bin` on `PATH` and `SSH_AUTH_SOCK`/`SSH_ASKPASS` for sessions
+that weren't started from a zsh login (Pocknix's desktop picker).
+
+`monitors.lua` stays per machine (see "Hyprland monitor config"): the RP6's
+copy has the rotated panel, the BenQ and `no_hardware_cursors` (the SM8550
+DPU's cursor plane shows nothing), and isn't in the repo.
 
 ## GUI sudo password prompt
 
@@ -289,14 +310,13 @@ the packages that required it, if `qt5-base`, `qt6-base`, `gtk3` or `gtk4`
 ended up installed anyway (`pacman -Qq` lists real package names, so
 `nogtk3` doesn't trip it).
 
-## Xwayland is off
+## Xwayland is on
 
-`looknfeel.lua` sets `xwayland = { enabled = false }`: everything here
-(foot, Brave Origin, cosmic-files, the `bar/`/`keys/`/`askpass/` tools) is
-native Wayland, and an idle Xwayland cost ~40 MiB. `xorg-xwayland` stays
-installed only because `hyprland` hard-depends on it. Any X11-only app will
-fail to start; re-enable it there rather than per-app. The setting only takes
-effect on Hyprland startup, not on `hyprctl reload`.
+`looknfeel.lua` sets `xwayland = { enabled = true }`. It was off for a while
+(everything kolos ships is native Wayland, and an idle Xwayland costs ~40
+MiB), but the Pocknix handheld needs it for Steam and games, so it's on
+everywhere rather than gated per machine. The setting only takes effect on
+Hyprland startup, not on `hyprctl reload`.
 
 ## Keybinding cheat sheet
 
@@ -449,19 +469,20 @@ percentage. Toolkit-free layer-shell like `bar/`/`keys/`, sharing
   <percent>` starts it detached (`setsid -f`, because callers such as
   `gamepad-shortcuts.py` wait for the child); `brightness.sh up|down
   [step]` writes the first `/sys/class/backlight` node directly (needs the
-  `video` group; never goes fully black) and toasts; `perf-profile.sh
+  `video` group; never goes fully black; falls back to `brightnessctl` only
+  if the node isn't writable) and toasts. A switched-off panel (see
+  `internal-panel-off.py` under "Pocknix handhelds") still stores the value
+  but reports `EINVAL`, so a failed write isn't treated as fatal; `perf-profile.sh
   up|down|<name>` steps `pocknix-perf profile` (Pocknix only; `pocknix-perfd`
   keeps the choice across reboots) and shows it.
 
-Only wired up on the Pocknix handheld so far: its live `bindings.lua`
-(brightness keys, `Mod+F5`/`F6`, `Mod+Shift+Up`/`Down`), its
-`gamepad-shortcuts.py` (Guide + D-pad) and its own `volume.sh` call these
-scripts, and none of those are in the repo yet. The repo's `bindings.lua`
-still uses `brightnessctl`, and the repo's `volume.sh` (per-sink cap for the
-MacBook's Sony headset) doesn't toast, so on other machines `kolos-osd` is
-built and installed but nothing calls it. Wiring it in there means adding a
-`toast.sh` call to that `volume.sh` and moving the brightness binds to
-`brightness.sh`.
+Wired up on every machine: `bindings.lua`'s screen-brightness keys (and
+`Mod+F5`/`Mod+F6`) go through `brightness.sh`, the volume keys through
+`volume.sh`, which toasts after every step; on Pocknix also the power-profile
+binds and the controller shortcuts (see "Pocknix handhelds"). `volume.sh`
+keeps the per-sink cap for the MacBook's Sony headset: the step (default 5%)
+and the shown percentage are both relative to that sink's cap, so 100% means
+as loud as this output gets, matching kolos-bar's `VOL`.
 
 Built by `restore.sh`/`restore-safe.sh` to `~/.local/bin/kolos-osd`. After
 a rebuild, `pkill -x kolos-osd`; the next key press starts the new one.
@@ -677,11 +698,23 @@ with the keyboard can leave the active window buried behind others.
 
 ## Window rules
 
-New windows open floating (not tiled) by default, at a 960x540 centered
-starting size — see the `float-by-default` rule (`float = true, size = "960
-540", center = true`) in `windows.lua`. This is why `tile.sh`/`float.sh`
+New windows open floating (not tiled) by default, at 90% x 85% of the
+monitor with a 5% margin (the larger bottom margin leaves room for the bar)
+— see the `float-by-default` rule in `windows.lua`; fractions rather than a
+fixed size so they scale between a handheld panel and a 4K monitor. This is why `tile.sh`/`float.sh`
 exist: tiling isn't the default state, it's something you opt into
 per-workspace via `Mod+T`.
+
+Window swallowing is on (`enable_swallow`, `swallow_regex` matching
+`oxy-term`/`foot` in `looknfeel.lua`): a GUI app launched from a terminal
+takes the terminal's place, and the terminal comes back when it closes. A
+swallowed terminal is hidden and not in any layout, and resizing or
+dispatching on one segfaults Hyprland 0.56.2, so `tile.sh`/`float.sh` skip
+hidden and swallowed windows.
+
+`windows.lua` also fullscreens oxy-os (`Mod+A`, `~/oxy-os/tools/desktop.sh`,
+window title `Oxy Terminal`), which runs straight under Hyprland with no
+gamescope.
 
 ## Night-time blue-light filter
 
@@ -705,7 +738,10 @@ all three paths share the same shell setup now.
 
 ## Default terminal
 
-`foot` is the only terminal — `terminal = "foot"` in `programs.lua`. Rio,
+`programs.lua` picks `~/.local/bin/oxy-term` (the user's own terminal on
+the Oxy engine, ~/oxy-term) when it's installed and falls back to `foot`
+otherwise; `terminal-cwd.sh` and the swallow regex know both classes. foot
+is the only terminal kolos itself installs. Rio,
 kitty, and alacritty were removed (config, keybinds, and package-list
 entries) since only foot was ever actually installed/used; rio in particular
 was referenced in configs (`$terminal`, windowrules) but never installed
@@ -764,15 +800,17 @@ With `fnmode=1`, the bare keys send the standard XF86 keysyms
 `XF86AudioLowerVolume`/`RaiseVolume`) rather than literal F1-F12 — Hyprland
 resolves these through the default xkb `evdev` keycode set with no extra
 keymap configuration, so `bindings.lua` just binds the keysym names
-directly to `brightnessctl`/`wpctl` calls (see there), each with
+directly — screen brightness to `brightness.sh`, volume to `volume.sh` (both
+show the kolos-osd pill, see "On-screen display"), keyboard backlight to
+`brightnessctl`, mute to `wpctl` — each with
 `{ repeating = true }` except mute (a toggle, which shouldn't fire
 repeatedly while held). `brightnessctl` needs no root/setuid: both
 `/sys/class/backlight/acpi_video0` and `/sys/class/leds/smc::kbd_backlight`
 (the actual device names on this hardware — `brightnessctl --list` to
 confirm on another machine) are group-writable by `video`, which the
 install scripts' user is already in. Volume goes through `wpctl` (already
-installed, part of the `wireplumber` package) with `-l 1.0` so
-`XF86AudioRaiseVolume` can't push the sink above 100%.
+installed, part of the `wireplumber` package) with `-l <sink cap>` so
+`XF86AudioRaiseVolume` can't push the sink above 100% of its range.
 
 Side effect: this breaks any existing bind on a bare top-row key, since the
 keysym Hyprland sees is no longer "F1"/"F12" regardless of modifiers held.

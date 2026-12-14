@@ -1,7 +1,7 @@
 -- https://wiki.hypr.land/Configuring/Basics/Variables/
 hl.config({
     xwayland = {
-        enabled = false,
+        enabled = true,
         force_zero_scaling = true,
     },
 })
@@ -91,5 +91,10 @@ hl.config({
         force_default_wallpaper = 0, -- Set to 0 or 1 to disable the anime mascot wallpapers
         disable_hyprland_logo = false,
         disable_splash_rendering = true,
+
+        -- Window swallowing: a GUI app launched from a terminal takes the
+        -- terminal's place; the terminal comes back when the app closes.
+        enable_swallow = true,
+        swallow_regex = "^(oxy-term|foot)$",
     },
 })

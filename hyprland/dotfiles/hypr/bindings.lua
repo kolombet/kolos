@@ -16,8 +16,10 @@ hl.bind(mainMod .. " + grave", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-key
 hl.bind(mainMod .. " + slash", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-keys")) -- same, fallback if the host captures Mod+grave
 -- Bound to the XF86 keysym, not "F1": hid_apple's fnmode=1 makes the bare
 -- key send XF86MonBrightnessDown unconditionally, Super held or not, so
--- "SUPER + F1" would never fire. See CLAUDE.md.
+-- "SUPER + F1" would never fire there. See AGENTS.md.
 hl.bind(mainMod .. " + XF86MonBrightnessDown", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-keys")) -- same, F1 = traditional help key
+hl.bind(mainMod .. " + F1", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-keys")) -- same, on keyboards that send a real F1
+hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("$HOME/oxy-os/tools/desktop.sh")) -- oxy-os as a fullscreen window, no gamescope (oxy-os/tools/preview.sh is the gamescope-wrapped one)
 hl.bind(mainMod .. " + G", hl.dsp.window.fullscreen())
 
 
@@ -100,10 +102,14 @@ hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
 -- Top-row media keys, bare (no Fn) - see "Function keys as media keys
--- (macOS-style)" in CLAUDE.md for why this needs hid_apple's fnmode=1 to
+-- (macOS-style)" in AGENTS.md for why this needs hid_apple's fnmode=1 to
 -- send XF86* keysyms here instead of literal F1-F12.
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), { repeating = true })
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl set +5%"), { repeating = true })
+-- Screen brightness goes through brightness.sh, which shows the kolos-osd
+-- pill; Mod+F5/F6 do the same on keyboards without brightness keys.
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("~/.config/hypr/brightness.sh down"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("~/.config/hypr/brightness.sh up"), { locked = true, repeating = true })
+hl.bind(mainMod .. " + F5", hl.dsp.exec_cmd("~/.config/hypr/brightness.sh down"), { locked = true, repeating = true })
+hl.bind(mainMod .. " + F6", hl.dsp.exec_cmd("~/.config/hypr/brightness.sh up"), { locked = true, repeating = true })
 hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd("brightnessctl --device='smc::kbd_backlight' set 10%-"), { repeating = true })
 hl.bind("XF86KbdBrightnessUp", hl.dsp.exec_cmd("brightnessctl --device='smc::kbd_backlight' set +10%"), { repeating = true })
 hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
@@ -114,3 +120,14 @@ hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ to
 -- per-sink logic to rescale its displayed VOL percent to match.
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("~/.config/hypr/volume.sh down"), { repeating = true })
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("~/.config/hypr/volume.sh up"), { repeating = true })
+
+-- Pocknix handhelds (is_pocknix, envs.lua).
+if is_pocknix then
+    -- Leave Hyprland for Pocknix's full Steam game-mode session (closes every open app).
+    -- Steam's power menu > Switch to Desktop comes back.
+    hl.bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd("steamos-session-select gamescope"))
+    -- Power profile (pocknix-perfd, same as Steam's QAM): Mod+Shift+Up faster, Mod+Shift+Down slower.
+    -- Mirrors the controller's Guide+D-pad Up/Down (same script); shows the kolos-osd pill.
+    hl.bind(mainMod .. " + SHIFT + Up", hl.dsp.exec_cmd("~/.config/hypr/perf-profile.sh up"), { locked = true })
+    hl.bind(mainMod .. " + SHIFT + Down", hl.dsp.exec_cmd("~/.config/hypr/perf-profile.sh down"), { locked = true })
+end

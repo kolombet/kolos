@@ -1,10 +1,10 @@
 #!/bin/bash
-# Print the working directory of the most-recently-focused foot window's
+# Print the working directory of the most-recently-focused terminal (foot or oxy-term) window's
 # shell, so a newly opened terminal starts in the same directory (macOS
 # Terminal.app behavior). Falls back to $HOME.
 
 pid=$(hyprctl clients -j 2>/dev/null | jq -r '
-    [.[] | select(.class == "foot")] | sort_by(.focusHistoryID) | .[0].pid // empty
+    [.[] | select(.class == "foot" or .class == "oxy-term")] | sort_by(.focusHistoryID) | .[0].pid // empty
 ')
 
 if [ -z "$pid" ] || [ "$pid" = "null" ]; then
