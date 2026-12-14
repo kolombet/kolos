@@ -72,6 +72,24 @@ generic default like every other file here; no manual per-machine setup
 step is required before first login (though the monitor layout may need
 hand-editing afterward — see "Hyprland monitor config" above).
 
+### Rust toolchain on Pocknix (rustup in the home folder)
+
+The in-repo tools (`askpass/`, `keys/`, `bar/`, `launcher/`, `vdagent/`,
+`osd/`) are Rust, and `restore.sh` builds them with a bare `cargo`. On Arch
+that comes from the `rust` package, but on Pocknix OS (the aarch64 handheld
+build) the repos (`pocknix`, `pocknix-shared`, `pocknix-base`) have no
+`rust` package (`pacman -S rust`: "target not found"). There the toolchain
+is installed per-user with rustup, entirely under the home folder
+(`~/.rustup`, `~/.cargo`), no root and no system packages:
+
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o rustup-init.sh
+    sh rustup-init.sh -y --no-modify-path --profile minimal
+
+`--no-modify-path` leaves `.bashrc` alone, so `cargo` is not on `PATH`:
+call `~/.cargo/bin/cargo` directly (e.g. `~/.cargo/bin/cargo build
+--release` in `bar/`), or put `~/.cargo/bin` on `PATH` before running
+`restore.sh`. Update later with `~/.cargo/bin/rustup update`.
+
 ## GUI sudo password prompt
 
 Some commands need `sudo` but have no controlling TTY — a Hyprland keybind
@@ -321,8 +339,14 @@ scale (`set_buffer_scale`, so text stays sharp at scale 2). Measured: about
   temperature mislabeled as CPU temperature.
 - Left: workspaces 1-5 always (Waybar's `persistent-workspaces`), plus any
   other workspace on that output; white + underline = active, gray =
-  has windows, dark = empty. Then one entry per window on that output, by
-  workspace, then in the order the bar first saw them (`window_order`), not
+  has windows, dark = empty. Then one entry per window on that output's
+  active workspace only, in the order the bar first saw them
+  (`window_order`). Windows on other workspaces aren't listed (they show only
+  as a gray workspace number): the old Waybar `wlr/taskbar` listed every
+  window because wlr-foreign-toplevel has no notion of workspaces, which was
+  tolerable with 31 px icons but with text labels it was confusing and ran
+  into the right-hand stats on a small screen (there is no overflow
+  handling, so a workspace with very many windows can still do that). Not
   Hyprland's `j/clients` order: that one is stacking order, and every focus
   keybind raises the window, so following it made the focused window jump
   to the end. Labeled by the last dot-segment of its class. Click focuses,
@@ -385,7 +409,10 @@ no config file.
 
 Built by `restore.sh`/`restore-safe.sh` like `keys/` (to
 `~/.local/bin/kolos-bar`), started from `autostart.lua`, blurred behind by
-the `bar_blur` layer rule in `looknfeel.lua`. To restart it after a rebuild:
+the `bar_blur` layer rule in `looknfeel.lua`. To rebuild by hand: `cargo
+build --release` in `bar/` (on Pocknix `~/.cargo/bin/cargo`, see "Rust
+toolchain on Pocknix"), `install -Dm755 target/release/kolos-bar
+~/.local/bin/kolos-bar`. To restart it after a rebuild:
 `pkill -x kolos-bar; kolos-bar &`.
 
 ## App launcher

@@ -357,11 +357,11 @@ impl App {
             x += w;
         }
 
-        // Taskbar: this output's windows, by workspace, then in first-seen order
-        // (the sort is stable and `clients` is already in that order).
+        // Taskbar: the active workspace's windows on this output, in first-seen
+        // order (`clients` is already in that order). Other workspaces' windows
+        // only show as an occupied (gray) workspace number.
         x += SECTION_GAP;
-        let mut clients: Vec<_> = self.hypr.clients.iter().filter(|c| c.monitor == bar.name).collect();
-        clients.sort_by_key(|c| c.workspace);
+        let clients = self.hypr.clients.iter().filter(|c| c.monitor == bar.name && c.workspace == active_ws);
         for c in clients {
             let label = short_class(&c.class);
             let w = painter.measure(&label) + 2 * TASK_PAD;
