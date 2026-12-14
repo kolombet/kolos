@@ -432,6 +432,40 @@ toolchain on Pocknix"), `install -Dm755 target/release/kolos-bar
 ~/.local/bin/kolos-bar`. To restart it after a rebuild:
 `pkill -x kolos-bar; kolos-bar &`.
 
+## On-screen display
+
+`osd/` (`kolos-osd`) is a macOS-style OSD: a translucent rounded pill at the
+top centre of the focused output with an icon, a level bar and the
+percentage. Toolkit-free layer-shell like `bar/`/`keys/`, sharing
+`askpass/src/font.rs`.
+
+- `kolos-osd <brightness|volume|power> <percent>`. `power` shows the
+  Pocknix power profile (33 = Powersave, 66 = Balanced, 100 = Performance)
+  with the profile's name in place of the percentage.
+- The first call stays running as a daemon on
+  `$XDG_RUNTIME_DIR/kolos-osd.sock`; later calls send it the new value and
+  exit, so a held key or D-pad updates the same pill instead of stacking.
+- Scripts in `hyprland/dotfiles/hypr/`: `toast.sh <brightness|volume>
+  <percent>` starts it detached (`setsid -f`, because callers such as
+  `gamepad-shortcuts.py` wait for the child); `brightness.sh up|down
+  [step]` writes the first `/sys/class/backlight` node directly (needs the
+  `video` group; never goes fully black) and toasts; `perf-profile.sh
+  up|down|<name>` steps `pocknix-perf profile` (Pocknix only; `pocknix-perfd`
+  keeps the choice across reboots) and shows it.
+
+Only wired up on the Pocknix handheld so far: its live `bindings.lua`
+(brightness keys, `Mod+F5`/`F6`, `Mod+Shift+Up`/`Down`), its
+`gamepad-shortcuts.py` (Guide + D-pad) and its own `volume.sh` call these
+scripts, and none of those are in the repo yet. The repo's `bindings.lua`
+still uses `brightnessctl`, and the repo's `volume.sh` (per-sink cap for the
+MacBook's Sony headset) doesn't toast, so on other machines `kolos-osd` is
+built and installed but nothing calls it. Wiring it in there means adding a
+`toast.sh` call to that `volume.sh` and moving the brightness binds to
+`brightness.sh`.
+
+Built by `restore.sh`/`restore-safe.sh` to `~/.local/bin/kolos-osd`. After
+a rebuild, `pkill -x kolos-osd`; the next key press starts the new one.
+
 ## App launcher
 
 `launcher/` (`kolos-launcher`) is a fork of kickoff

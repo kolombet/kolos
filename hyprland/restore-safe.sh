@@ -107,6 +107,10 @@ echo "==> Building bar/ (kolos-bar, the status bar)"
 cargo build --release --manifest-path "$SCRIPT_DIR/../bar/Cargo.toml"
 install -Dm755 "$SCRIPT_DIR/../bar/target/release/kolos-bar" "$USER_HOME/.local/bin/kolos-bar"
 
+echo "==> Building osd/ (kolos-osd, the brightness/volume/power-profile pill)"
+cargo build --release --manifest-path "$SCRIPT_DIR/../osd/Cargo.toml"
+install -Dm755 "$SCRIPT_DIR/../osd/target/release/kolos-osd" "$USER_HOME/.local/bin/kolos-osd"
+
 echo "==> Building vdagent/ (kolos-vdagent, VM clipboard sharing without spice-vdagent/GTK)"
 cargo build --release --manifest-path "$SCRIPT_DIR/../vdagent/Cargo.toml"
 install -Dm755 "$SCRIPT_DIR/../vdagent/target/release/kolos-vdagent" "$USER_HOME/.local/bin/kolos-vdagent"
