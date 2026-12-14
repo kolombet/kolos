@@ -1,0 +1,29 @@
+#!/bin/bash
+# kolos-desktop-select - resolves the desktop-mode session. Hyprland-only: no flavour
+# switching, no auto/external-display logic. Kept separate from pocknix-desktop so
+# "what's current" stays scriptable/debuggable on its own.
+set -u
+
+SESSIONS=/usr/share/wayland-sessions
+SESSION=hyprland
+
+usage() { echo "usage: kolos-desktop-select [list|current]" >&2; exit 2; }
+
+usable() {
+  local f="${SESSIONS}/${SESSION}.desktop"
+  [ -r "${f}" ] || return 1
+  grep -q '^Exec=' "${f}"
+}
+
+case "${1:-}" in
+  current)
+    usable && { echo "${SESSION}"; exit 0; }
+    echo "kolos-desktop-select: ${SESSION}.desktop missing or unusable in ${SESSIONS}" >&2
+    exit 1 ;;
+  list)
+    usable && echo "${SESSION}" ;;
+  ""|-*)
+    usage ;;
+  *)
+    usage ;;
+esac

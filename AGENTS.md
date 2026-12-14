@@ -90,6 +90,23 @@ call `~/.cargo/bin/cargo` directly (e.g. `~/.cargo/bin/cargo build
 --release` in `bar/`), or put `~/.cargo/bin` on `PATH` before running
 `restore.sh`. Update later with `~/.cargo/bin/rustup update`.
 
+### Desktop-mode launcher on Pocknix (`kolos-desktop/`)
+
+Pocknix boots into game mode; its "switch to desktop" action
+(`pocknix-session`, upstream) runs whatever `command -v pocknix-desktop`
+finds. Removing the Plasma/Plasma Mobile packages took upstream
+`pocknix-desktop` with them as a dependency, so the switch failed three
+times and fell back to game mode. `kolos-desktop/` replaces it with a
+Hyprland-only trim: `pocknix-desktop` (name and the
+`$XDG_RUNTIME_DIR/pocknix-desktop.pid` path are fixed by upstream scripts)
+and `kolos-desktop-select` (`current`/`list`, always `hyprland`). See
+`kolos-desktop/README.md` for what was dropped versus upstream.
+
+Not part of `restore.sh`: install by hand with `kolos-desktop/install.sh`
+(sudo, copies both into `/usr/bin`). Because that's package-owned territory,
+a Pocknix update that reinstalls upstream `pocknix-desktop` would overwrite
+it; re-run `install.sh` if desktop mode starts falling back to game mode.
+
 ## GUI sudo password prompt
 
 Some commands need `sudo` but have no controlling TTY — a Hyprland keybind

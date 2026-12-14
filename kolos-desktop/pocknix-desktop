@@ -1,0 +1,39 @@
+#!/bin/bash
+# kolos-desktop's launcher half. Installed name stays `pocknix-desktop`: pocknix-session
+# (not ours to fork) hardcodes `command -v pocknix-desktop` to find it. Minimal Hyprland-only
+# rewrite of upstream pocknix-desktop: no Plasma/flavour-switching, no KDE touch/dbus branches.
+set -e
+
+export HOME="${HOME:-/home/deck}"
+
+session="$(kolos-desktop-select current)" || {
+  echo "pocknix-desktop: no usable desktop (kolos-desktop-select current failed)" >&2
+  exit 1
+}
+entry="/usr/share/wayland-sessions/${session}.desktop"
+exec_line="$(sed -n 's/^Exec=//p' "${entry}" | head -1)"
+desktops="$(sed -n 's/^DesktopNames=//p' "${entry}" | head -1)"
+desktops="${desktops%;}"
+echo "pocknix-desktop: starting ${session}: ${exec_line}" >&2
+
+# Hyprland's XWayland starts only if /tmp/.X11-unix is sticky; gamescope leaves it deck:0755.
+mkdir -p /tmp/.X11-unix 2>/dev/null || true
+chmod 1777 /tmp/.X11-unix 2>/dev/null || true
+
+# Game-mode's `deck` gamepad target publishes no evdev joystick.
+if command -v pocknix-gamepad-target >/dev/null 2>&1; then
+  pocknix-gamepad-target xbox-elite || true
+fi
+
+# What a display manager exports; the supervisor's own session says XDG_SESSION_TYPE=tty.
+export XDG_SESSION_TYPE=wayland DESKTOP_SESSION="${session}"
+export XDG_SESSION_DESKTOP="${desktops%%;*}"
+export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-${session}}"
+[ -n "${desktops}" ] && export XDG_CURRENT_DESKTOP="${desktops//;/:}"
+
+# exec keeps this PID, so it names the session for steamos-session-select and
+# pocknix-session's straggler kill; the supervisor deletes the file once the session ends.
+# Plain word splitting: Exec= lines carry no quoting or field codes.
+read -ra argv <<< "${exec_line}"
+echo "$$" > "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pocknix-desktop.pid"
+exec "${argv[@]}"
