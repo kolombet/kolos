@@ -3,7 +3,7 @@ WALLDIR="$HOME/.config/hypr/wallpapers"
 
 mapfile -t walls < <(find "$WALLDIR" -type f \( -name '*.jpg' -o -name '*.png' -o -name '*.jpeg' -o -name '*.jxl' -o -name '*.webp' \) | shuf)
 
-mapfile -t monitors < <(hyprctl monitors -j | python3 -c "import sys,json; [print(m['name']) for m in json.load(sys.stdin)]")
+mapfile -t monitors < <(hyprctl monitors -j | jq -r '.[].name')
 
 killall swaybg 2>/dev/null
 sleep 0.3

@@ -111,6 +111,10 @@ echo "==> Building osd/ (kolos-osd, the brightness/volume/power-profile pill)"
 cargo build --release --manifest-path "$SCRIPT_DIR/../osd/Cargo.toml"
 install -Dm755 "$SCRIPT_DIR/../osd/target/release/kolos-osd" "$USER_HOME/.local/bin/kolos-osd"
 
+echo "==> Building hyprd/ (kolos-hyprd, Hyprland event helpers: wallpaper hotplug, AMOLED panel-off)"
+cargo build --release --manifest-path "$SCRIPT_DIR/../hyprd/Cargo.toml"
+install -Dm755 "$SCRIPT_DIR/../hyprd/target/release/kolos-hyprd" "$USER_HOME/.local/bin/kolos-hyprd"
+
 echo "==> Building vdagent/ (kolos-vdagent, VM clipboard sharing without spice-vdagent/GTK)"
 cargo build --release --manifest-path "$SCRIPT_DIR/../vdagent/Cargo.toml"
 install -Dm755 "$SCRIPT_DIR/../vdagent/target/release/kolos-vdagent" "$USER_HOME/.local/bin/kolos-vdagent"
