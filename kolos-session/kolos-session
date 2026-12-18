@@ -1,0 +1,112 @@
+#!/bin/bash
+# kolos-session: the tty1 session supervisor, a trim of upstream /usr/lib/pocknix/pocknix-session that boots the oxy session.
+# Installed as /usr/bin/kolos-session and started by a pocknix-session.service drop-in (see install.sh), so a pocknix-session package update cannot
+# take the oxy case away (it used to be patched into the package's own file).
+# A loop, not an exec: this stays the logind session leader across switches (a fresh session per switch leaves the compositor without DRM master).
+# The contract with the rest of the system is unchanged: the next session is the word in $STATE (written by oxy-os/tools/session-select.sh and
+# /usr/bin/steamos-session-select: oxy | desktop|plasma | gamescope|steam), a switch touches $SWITCH, desktop mode records its PID in $PIDFILE.
+# No state file = oxy. ~/.no-steam leaves tty1 to a login prompt.
+
+[ -r /etc/profile ] && . /etc/profile
+
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+STATE="${XDG_STATE_HOME:-${HOME}/.local/state}/pocknix-session"
+PIDFILE="${RUNTIME}/pocknix-desktop.pid"
+SWITCH="${RUNTIME}/pocknix-session.switch"
+LOG="${HOME}/kolos-session.log"
+OXY="${KOLOS_OXY_DIR:-${HOME}/oxy-term}/tools/session.sh"
+
+if [ -e "${HOME}/.no-steam" ]; then
+  echo "kolos-session: ~/.no-steam present, leaving tty1 to a login prompt" >&2
+  exit 3
+fi
+
+blank() { printf '\033[?25l\033[2J\033[H' >/dev/tty 2>/dev/null; } # tty1 shows between compositors
+
+# The whole login session is our cgroup, including what was re-parented to PID 1 (gamescope's reaper, Xwayland).
+SCOPE="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cgroup.procs"
+
+# Builtins only. (sd-pam) holds the PAM session: killing it would end the logind session.
+leftovers() {
+  local p c
+  while read -r p; do
+    [ "${p}" = "$$" ] || [ "${p}" = "${BASHPID}" ] && continue
+    read -r c < "/proc/${p}/comm" 2>/dev/null
+    [ "${c}" = "(sd-pam)" ] || echo "${p}"
+  done < "${SCOPE}"
+}
+
+sweep() { # <TERM|KILL>; TERM escalates to KILL after 3s
+  local pids t
+  mapfile -t pids < <(leftovers)
+  [ "${#pids[@]}" -gt 0 ] || return 0
+  echo "kolos-session: ${1} to what the last session left: ${pids[*]}" >&2
+  kill -"$1" "${pids[@]}" 2>/dev/null
+  [ "$1" = TERM ] || return 0
+  for t in 1 2 3; do
+    sleep 1
+    mapfile -t pids < <(leftovers)
+    [ "${#pids[@]}" -gt 0 ] || return 0
+  done
+  kill -KILL "${pids[@]}" 2>/dev/null
+}
+
+# A switch only TERMs the compositor and one TERM-proof straggler (a Wine process) would hold the launcher open forever: anything still running
+# 6s after a switch request, or left once the launcher is gone, is killed from here.
+run() { # <launcher...>
+  local child t=0
+  : >"${LOG}"
+  "$@" >>"${LOG}" 2>&1 &
+  child=$!
+  while kill -0 "${child}" 2>/dev/null; do
+    sleep 1
+    [ -e "${SWITCH}" ] || continue
+    t=$(( t + 1 ))
+    [ "${t}" -ge 6 ] && { sweep KILL; break; }
+  done
+  wait "${child}" 2>/dev/null
+  sweep TERM
+}
+
+# Wait until nothing holds the DRM card, so the next compositor gets DRM master (up to 10s).
+release_display() {
+  local i
+  for i in $(seq 1 50); do
+    [ -z "$(find /proc/[0-9]*/fd -lname '/dev/dri/card*' -print -quit 2>/dev/null)" ] && return 0
+    sleep 0.2
+  done
+  echo "kolos-session: something still holds the display after 10s, starting anyway" >&2
+}
+
+fastfails=0
+while true; do
+  session="$(cat "${STATE}" 2>/dev/null || echo oxy)"
+  rm -f "${SWITCH}"
+  blank
+  release_display
+  start="$(date +%s)"
+  case "${session}" in
+    plasma|desktop) command -v pocknix-desktop >/dev/null 2>&1 && run pocknix-desktop
+                    rm -f "${PIDFILE}" ;; # a recycled PID must never be signalled as the session
+    gamescope|steam) if command -v pocknix-steam >/dev/null 2>&1; then
+                       systemctl --user start --no-block pocknix-game-session.target # --no-block: a slow unit must never hold up Steam
+                       run pocknix-steam
+                     fi ;;
+    *)              [ -x "${OXY}" ] && OXY_CONSOLE=1 run "${OXY}" ;;
+  esac
+  # Under 5s is a broken session, not a switch.
+  if [ "$(( $(date +%s) - start ))" -lt 5 ]; then
+    fastfails=$(( fastfails + 1 ))
+    if [ "${fastfails}" -ge 3 ] && [ "${session}" != oxy ]; then
+      echo "kolos-session: '${session}' keeps exiting immediately, back to oxy" >&2
+      printf 'oxy\n' > "${STATE}"
+      fastfails=0
+    elif [ "${fastfails}" -ge 3 ]; then
+      printf '\033[?25h' >/dev/tty 2>/dev/null
+      echo "kolos-session: oxy keeps exiting immediately, see ${LOG}" >&2
+      exit 3 # the unit's RestartPreventExitStatus=3: no restart, OnFailure gives tty1 a login prompt
+    fi
+  else
+    fastfails=0
+  fi
+done
