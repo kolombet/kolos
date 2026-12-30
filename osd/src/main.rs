@@ -3,6 +3,7 @@
 // toolkit, like keys/ (kolos-keys), and shares its text rendering with askpass/.
 //
 //   kolos-osd <brightness|volume|power> <percent>
+//   kolos-osd notifications    (the desktop notification service, see notify.rs)
 //
 // `power` shows the Pocknix power profile: 33 = Powersave, 66 = Balanced, 100 = Performance, with
 // the profile's name in place of the percentage (see ~/.config/hypr/perf-profile.sh).
@@ -13,6 +14,7 @@
 
 #[path = "../../askpass/src/font.rs"]
 mod font;
+mod notify;
 
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixDatagram;
@@ -133,8 +135,11 @@ fn socket_path() -> PathBuf {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let msg = args.join(" ");
+    if msg == "notifications" {
+        return notify::run();
+    }
     let Some(first) = Value::parse(&msg) else {
-        eprintln!("usage: kolos-osd <brightness|volume|power> <percent>");
+        eprintln!("usage: kolos-osd <brightness|volume|power> <percent> | notifications");
         std::process::exit(2);
     };
 

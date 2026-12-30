@@ -506,7 +506,26 @@ and the shown percentage are both relative to that sink's cap, so 100% means
 as loud as this output gets, matching kolos-bar's `VOL`.
 
 Built by `restore.sh`/`restore-safe.sh` to `~/.local/bin/kolos-osd`. After
-a rebuild, `pkill -x kolos-osd`; the next key press starts the new one.
+a rebuild, `pkill -x kolos-osd`; the next key press starts the new pill. That
+also kills the notification service below, so start it again with
+`setsid -f kolos-osd notifications`.
+
+### Notifications
+
+`kolos-osd notifications` (`osd/src/notify.rs`, started from
+`autostart.lua`) is the `org.freedesktop.Notifications` service, shown like
+the pill: a card at the top centre that fades out after 3 s, whatever timeout
+or urgency the sender asked for. A new one replaces the one on screen; there
+is no queue. It shares the pill's spot, so the two overlap if both are up.
+Without a notification
+service Brave draws its own popup windows, which the `float-by-default`
+window rule stretches to 90% x 85% of the screen; layer-shell surfaces are
+out of window rules' reach. Brave picks the service up only at startup, and
+only because it advertises both `actions` and `body`.
+
+Left click runs the default action and focuses the window whose class matches
+the `desktop-entry` hint; right or middle click dismisses. Not supported:
+icons and images, action buttons, markup, history.
 
 ## App launcher
 
