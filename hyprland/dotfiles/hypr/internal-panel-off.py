@@ -2,6 +2,11 @@
 # Burn-in protection for the AMOLED panel: DSI-1 is disabled while a real external monitor is
 # connected and restored when the last one goes away. Every pass compares actual state with the
 # wanted state, so its own enable/disable events and `hyprctl reload` settle by themselves.
+#
+# It also rescues floating windows the monitor changes strand off-screen: plugging the BenQ in puts it
+# right of the panel ("auto"), and when the panel is then disabled the BenQ slides to x=0 and Hyprland
+# shifts floating windows too far, leaving them hundreds of pixels left of the screen (they look minimized).
+# Tiled windows are re-laid out and never affected.
 import json, os, socket, subprocess, time
 
 PANEL = "DSI-1"
@@ -28,9 +33,41 @@ def reconcile():
                        capture_output=True, timeout=5)
 
 
+def logical_rect(m):
+    w, h = m["width"] / m["scale"], m["height"] / m["scale"]
+    if m["transform"] % 2:
+        w, h = h, w
+    return m["x"], m["y"], w, h
+
+
+def rescue_floating():
+    monitors = {m["id"]: m for m in json.loads(subprocess.run(
+        ["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=5).stdout)}
+    clients = json.loads(subprocess.run(
+        ["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=5).stdout)
+    lua = ""
+    for c in clients:
+        m = monitors.get(c["monitor"])
+        if not c["floating"] or c["hidden"] or not c["mapped"] or c["fullscreen"] or m is None:
+            continue
+        mx, my, mw, mh = logical_rect(m)
+        (x, y), (w, h) = c["at"], c["size"]
+        cx, cy = x + w / 2, y + h / 2
+        if mx <= cx < mx + mw and my <= cy < my + mh:
+            continue  # its centre is on its monitor: leave it where the user put it
+        w, h = min(w, int(mw * 0.9)), min(h, int(mh * 0.85))
+        nx, ny = int(mx + (mw - w) / 2), int(my + (mh - h) / 2)
+        win = f"window = 'address:{c['address']}'"
+        lua += (f"hl.dispatch(hl.dsp.window.resize({{ x = {w}, y = {h}, exact = true, {win} }})) "
+                f"hl.dispatch(hl.dsp.window.move({{ x = {nx}, y = {ny}, exact = true, {win} }})) ")
+    if lua:
+        subprocess.run(["hyprctl", "repl", lua + "return 'ok'"], capture_output=True, timeout=5)
+
+
 def safe_reconcile():
     try:
         reconcile()
+        rescue_floating()
     except (OSError, ValueError, subprocess.SubprocessError):
         pass  # Hyprland busy or mid-modeset: the next poll retries
 
