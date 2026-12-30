@@ -179,10 +179,16 @@ GUIDE_CHORDS = {
     e.BTN_TR: lambda: lua("hl.dispatch(hl.dsp.exec_cmd('steamos-session-select gamescope'));"),
     # Kill the focused window, even a frozen fullscreen game (see BYPASS_IN_GAME).
     BTN_Y_LABEL: kill_window,
+    # Focus mode, like Mod+G: bar hidden + the focused window maximized without a border; again to undo.
+    # The same Lua function bindings.lua binds (kolos_focus_mode, a global). Select+X stays real fullscreen.
+    BTN_X_LABEL: lambda: lua("kolos_focus_mode()"),
+    # Hide/show kolos-bar, like Mod+B (the bar flips on SIGRTMIN+1 and keeps running).
+    BTN_B_LABEL: lambda: lua("hl.dispatch(hl.dsp.exec_cmd('pkill -RTMIN+1 -x kolos-bar'));"),
 }
 # Fire even over a game/fullscreen window, unlike every other shortcut here (see in_game()) -- kill
-# for "the game is frozen and there's no keyboard to Alt+F4 with," fullscreen because toggling a
-# game's fullscreen state is itself something you'd want to do while it's running, not just outside one.
+# for "the game is frozen and there's no keyboard to Alt+F4 with," fullscreen (Select+X) and focus
+# mode (Guide+X) because changing a game's window state is itself something you'd want to do while it's
+# running, not just outside one. By button, so this covers both chords of X and Y.
 BYPASS_IN_GAME = {BTN_X_LABEL, BTN_Y_LABEL}
 
 
@@ -212,13 +218,175 @@ def compositor_alive():
     return os.path.exists(os.path.join(RUNTIME, ".socket.sock"))
 
 
-def handle_pad(pad):
+# Guide/Select + touch: drag the window under the finger (Guide) or resize it from its bottom-right corner (Select).
+# Hyprland's own Mod+mouse drags only follow the pointer, and touch never moves the pointer, so this reads the
+# touchscreen itself. While a chord button is held the touchscreen is grabbed (EVIOCGRAB), so neither Hyprland nor
+# the app sees the touch; it is only grabbed with no finger down, and released once the button and the finger are.
+PANEL = "DSI-1"          # the output the touchscreen is mapped to (input.lua), see internal-panel-off.py
+TOUCH_RATE = 1 / 40      # seconds between move/resize dispatches while dragging
+MIN_SIZE = (200, 120)    # a Select-drag never shrinks a window below this
+
+
+def find_touch():
+    for path in evdev.list_devices():
+        try:
+            device = evdev.InputDevice(path)
+        except OSError:
+            continue
+        abs_codes = [c for c, _ in device.capabilities().get(e.EV_ABS, [])]
+        if e.INPUT_PROP_DIRECT in device.input_props() and e.ABS_MT_POSITION_X in abs_codes:
+            return device
+        device.close()
+    return None
+
+
+class TouchDrag:
+    def __init__(self, device):
+        self.device = device
+        self.max_x = device.absinfo(e.ABS_X).max + 1
+        self.max_y = device.absinfo(e.ABS_Y).max + 1
+        self.mode = None          # 'move' / 'resize' while Guide / Select is held
+        self.grabbed = False
+        self.down = False
+        self.x = self.y = 0       # current raw position
+        self.last = None          # raw position the pending deltas are measured from
+        self.target = None        # address of the window being dragged
+        self.size = None          # its size, for MIN_SIZE
+        self.at = None            # its position: a resize keeps the top-left corner here
+        self.acc = [0.0, 0.0]     # screen-pixel deltas not dispatched yet
+        self.sent_at = 0.0
+
+    def start(self, mode):
+        self.mode = mode
+        if not self.grabbed and not self.down:
+            try:
+                self.device.grab()
+                self.grabbed = True
+            except OSError:
+                pass
+
+    def stop(self):
+        self.mode = None
+        if not self.down:
+            self.ungrab()
+
+    def ungrab(self):
+        if self.grabbed:
+            try:
+                self.device.ungrab()
+            except OSError:
+                pass
+            self.grabbed = False
+
+    def panel(self):
+        try:
+            return next((m for m in query_all("monitors") if m["name"] == PANEL), None)
+        except (subprocess.SubprocessError, OSError, ValueError):
+            return None
+
+    def to_screen(self, dx, dy, panel):
+        # Raw touch units -> panel pixels -> logical screen pixels, rotated like the panel (transform: 90 degree steps).
+        w, h = (panel["width"], panel["height"]) if panel else (self.max_x, self.max_y)
+        s = panel["scale"] if panel else 1
+        dx, dy = dx * w / self.max_x, dy * h / self.max_y
+        t = panel["transform"] % 4 if panel else 0
+        dx, dy = ((dx, dy), (-dy, dx), (-dx, -dy), (dy, -dx))[t]
+        return dx / s, dy / s
+
+    def window_at(self, panel):
+        # The topmost window under the finger when the panel is on; otherwise (dark panel used as a touchpad) the focused one.
+        if panel and not panel["disabled"]:
+            w, h, s, t = panel["width"], panel["height"], panel["scale"], panel["transform"] % 4
+            px, py = self.x * w / self.max_x, self.y * h / self.max_y
+            sx, sy = ((px, py), (h - py, px), (w - px, h - py), (py, w - px))[t]
+            sx, sy = panel["x"] + sx / s, panel["y"] + sy / s
+            ws = panel["activeWorkspace"]["id"]
+            clients = [c for c in query("clients") if c["workspace"]["id"] == ws and c["mapped"] and not c["hidden"]]
+            # j/clients is in stacking order, topmost last; floating windows sit above tiled ones.
+            for c in sorted(reversed(clients), key=lambda c: not c["floating"]):
+                (x, y), (cw, ch) = c["at"], c["size"]
+                if x <= sx < x + cw and y <= sy < y + ch:
+                    return c
+            return None
+        active = query("activewindow")
+        return active if active.get("address") else None
+
+    def begin(self):
+        panel = self.panel()
+        window = self.window_at(panel)
+        if window is None:
+            return
+        self.target, self.panel_info = window["address"], panel
+        win = f"window = 'address:{self.target}'"
+        code = f"hl.dispatch(hl.dsp.focus({{ {win} }}));"
+        if window.get("fullscreen"):
+            code += f"hl.dispatch(hl.dsp.window.fullscreen({{ {win} }}));"  # leave fullscreen/maximized first
+        if not window["floating"]:
+            code += f"hl.dispatch(hl.dsp.window.float({{ action = 'enable', {win} }}));"  # exact moves only apply to floating windows
+        lua(code)
+        if window.get("fullscreen") or not window["floating"]:
+            window = next((c for c in query("clients") if c["address"] == self.target), window)  # its new geometry
+        self.size, self.at = list(window["size"]), list(window["at"])
+
+    def flush(self, now):
+        dx, dy = int(self.acc[0]), int(self.acc[1])
+        if not self.target or (dx == 0 and dy == 0):
+            return
+        win = f"window = 'address:{self.target}'"
+        if self.mode == "resize":
+            dx = max(dx, MIN_SIZE[0] - self.size[0]); dy = max(dy, MIN_SIZE[1] - self.size[1])
+            self.size[0] += dx; self.size[1] += dy
+            # Exact size plus exact position: a relative resize grows around the centre, this grows the bottom-right corner.
+            lua(f"hl.dispatch(hl.dsp.window.resize({{ x = {self.size[0]}, y = {self.size[1]}, exact = true, {win} }}));"
+                f"hl.dispatch(hl.dsp.window.move({{ x = {self.at[0]}, y = {self.at[1]}, exact = true, {win} }}));")
+            self.acc = [0.0, 0.0]
+        else:
+            lua(f"hl.dispatch(hl.dsp.window.move({{ x = {dx}, y = {dy}, relative = true, {win} }}));")
+            self.acc[0] -= dx; self.acc[1] -= dy
+        self.sent_at = now
+
+    def handle(self, event):
+        if event.type == e.EV_KEY and event.code == e.BTN_TOUCH:
+            self.down = event.value != 0
+            if not self.down:
+                self.flush(time.monotonic())
+                self.target, self.last, self.acc = None, None, [0.0, 0.0]
+                if self.mode is None:
+                    self.ungrab()
+        elif event.type == e.EV_ABS and event.code == e.ABS_X:
+            self.x = event.value
+        elif event.type == e.EV_ABS and event.code == e.ABS_Y:
+            self.y = event.value
+        elif event.type == e.EV_SYN and event.code == e.SYN_REPORT and self.down and self.mode and self.grabbed:
+            if self.last is None:
+                self.last = (self.x, self.y)
+                self.begin()
+                return
+            dx, dy = self.to_screen(self.x - self.last[0], self.y - self.last[1], self.panel_info)
+            self.last = (self.x, self.y)
+            self.acc[0] += dx; self.acc[1] += dy
+            now = time.monotonic()
+            if now - self.sent_at >= TOUCH_RATE:
+                self.flush(now)
+
+
+def query_all(what):
+    return json.loads(subprocess.check_output(["hyprctl", what, "all", "-j"]))
+
+
+def handle_pad(pad, touch=None):
     select_held = False
     guide_held = False
     triggers_held = set()
     dpad_held = None    # (axis, value) while a Select+D-pad chord is held
     while compositor_alive():
-        if not select.select([pad], [], [], DPAD_REPEAT if dpad_held else 2)[0]:
+        ready = select.select([pad] + ([touch.device] if touch else []), [], [], DPAD_REPEAT if dpad_held else 2)[0]
+        if touch and touch.device in ready:
+            for event in touch.device.read():
+                touch.handle(event)
+            if pad not in ready:
+                continue
+        if not ready:
             if dpad_held and select_held:
                 dpad_action(*dpad_held)     # held: keep stepping
             else:
@@ -228,8 +396,12 @@ def handle_pad(pad):
             if event.type == e.EV_KEY:
                 if event.code == e.BTN_SELECT:
                     select_held = event.value != 0
+                    if touch:
+                        touch.start("resize") if select_held else (touch.start("move") if guide_held else touch.stop())
                 elif event.code == e.BTN_MODE:
                     guide_held = event.value != 0
+                    if touch:
+                        touch.start("move") if guide_held else (touch.start("resize") if select_held else touch.stop())
                 elif event.value == 1:  # press only, not release or repeat
                     if select_held:
                         table = SELECT_CHORDS
@@ -263,17 +435,22 @@ def main():
     except BlockingIOError:
         sys.exit(0)
 
+    touch_device = find_touch()
+    touch = TouchDrag(touch_device) if touch_device else None
     while compositor_alive():
         pad = find_pad()    # InputPlumber can recreate the pad, so look it up each time
         if pad is None:
             time.sleep(2)
             continue
         try:
-            handle_pad(pad)
+            handle_pad(pad, touch)
         except OSError:
             time.sleep(1)   # pad went away
         finally:
             pad.close()
+            if touch:
+                touch.mode = None
+                touch.ungrab()  # never leave the touchscreen grabbed without a held chord button
 
 
 if __name__ == "__main__":

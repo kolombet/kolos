@@ -13,6 +13,7 @@ mod mediakeys;
 mod stats;
 
 use std::io::Read;
+use std::os::fd::AsRawFd;
 use std::time::Duration;
 
 use smithay_client_toolkit::{
@@ -123,6 +124,10 @@ struct App {
     /// Sourced only from the `submap>>NAME` event, not `hypr::Snapshot`:
     /// there's no `j/submap` query to fall back on if an event is missed.
     submap: String,
+    /// Hidden by SIGUSR1 (bindings.lua's Mod+G): no layer surfaces, so no
+    /// exclusive zone either; SIGUSR2 shows the bar again. The process, the
+    /// taskbar order and the stats keep running meanwhile.
+    hidden: bool,
     exit: bool,
 }
 
@@ -164,6 +169,7 @@ fn main() {
         stats,
         sampler,
         submap: String::new(),
+        hidden: false,
         exit: false,
     };
     app.hypr = app.ordered(Snapshot::fetch());
@@ -209,6 +215,30 @@ fn main() {
         })
         .unwrap();
 
+    // SIGUSR1 hides the bar, SIGUSR2 shows it (explicit, for callers that must
+    // not get out of step: Mod+G focus mode), SIGRTMIN+1 flips it (Mod+B,
+    // `pkill -RTMIN+1 -x kolos-bar`). Read through a signalfd in this loop
+    // rather than an async handler; children (wpctl, pactl) get a reset mask
+    // from std::process::Command.
+    let toggle = libc::SIGRTMIN() + 1;
+    let signals = signal_fd(&[libc::SIGUSR1, libc::SIGUSR2, toggle]);
+    let qh_signals = qh.clone();
+    loop_handle
+        .insert_source(Generic::new(signals, Interest::READ, Mode::Level), move |_, fd, app| {
+            let mut info: libc::signalfd_siginfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of::<libc::signalfd_siginfo>();
+            while unsafe { libc::read(fd.as_raw_fd(), &mut info as *mut _ as *mut libc::c_void, size) } == size as isize {
+                let hidden = match info.ssi_signo as i32 {
+                    libc::SIGUSR1 => true,
+                    libc::SIGUSR2 => false,
+                    _ => !app.hidden,
+                };
+                app.set_hidden(hidden, &qh_signals);
+            }
+            Ok(PostAction::Continue)
+        })
+        .unwrap();
+
     loop_handle
         .insert_source(Timer::from_duration(TICK), |_, _, app| {
             let stats = app.sampler.sample_fast(&app.stats);
@@ -237,7 +267,37 @@ fn main() {
     }
 }
 
+/// A non-blocking signalfd for `signals`, which are blocked for normal delivery.
+fn signal_fd(signals: &[i32]) -> std::os::fd::OwnedFd {
+    use std::os::fd::FromRawFd;
+    unsafe {
+        let mut mask: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut mask);
+        for &s in signals {
+            libc::sigaddset(&mut mask, s);
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &mask, std::ptr::null_mut());
+        let fd = libc::signalfd(-1, &mask, libc::SFD_NONBLOCK | libc::SFD_CLOEXEC);
+        assert!(fd >= 0, "signalfd failed");
+        std::os::fd::OwnedFd::from_raw_fd(fd)
+    }
+}
+
 impl App {
+    fn set_hidden(&mut self, hidden: bool, qh: &QueueHandle<Self>) {
+        if hidden == self.hidden {
+            return;
+        }
+        self.hidden = hidden;
+        if hidden {
+            self.bars.clear(); // dropping a LayerSurface destroys it, and its exclusive zone with it
+        } else {
+            for output in self.output_state.outputs().collect::<Vec<_>>() {
+                self.add_bar(qh, output);
+            }
+        }
+    }
+
     /// Sorts the snapshot's windows by `window_order`, updating it: closed windows
     /// drop out, new ones go to the end.
     fn ordered(&mut self, mut snapshot: Snapshot) -> Snapshot {
@@ -623,7 +683,9 @@ impl OutputHandler for App {
     }
 
     fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
-        self.add_bar(qh, output);
+        if !self.hidden {
+            self.add_bar(qh, output);
+        }
     }
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {

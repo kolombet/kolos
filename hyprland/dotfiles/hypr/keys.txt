@@ -2,7 +2,7 @@ Mod = Win / Cmd
 
 # apps
 terminal      Mod+Enter
-browser       Mod+B
+browser       Mod+Shift+B
 editor        Mod+E
 zed           Mod+Z
 files         Mod+Y
@@ -11,12 +11,15 @@ oxy-os        Mod+A
 
 # windows
 close         Mod+Backspace
-fullscreen    Mod+G
+focus mode    Mod+G  (hide bar + maximize, no border; again to undo)
+fullscreen    Mod+Shift+G
+bar           Mod+B  (hide / show)
 float         Mod+F
 float all     Mod+R
 tile all      Mod+T
 pseudo        Mod+S
-split         Mod+X
+split         Mod+X  (flip side by side / stacked)
+master layout Mod+Shift+X  (toggle dwindle / master)
 cycle         Mod+Tab / Mod+Shift+Tab
 resize        Mod+N  then H/J/K/L, Esc
 move          Mod+M  then H/J/K/L, Esc
@@ -37,7 +40,7 @@ volume        F11/F12
 
 # session
 logout        Mod+Shift+E
-steam mode    Mod+Shift+G  (Pocknix; closes all apps)
+steam mode    Mod+Shift+S  (Pocknix; closes all apps)
 power profile Mod+Shift+Up / Mod+Shift+Down  (Pocknix; faster/slower)
 
 # Pocknix controller (not in fullscreen or games, except kill below)
@@ -46,14 +49,18 @@ window        L2 / R2
 oxy-os mode   Guide+L1  (closes all apps; in oxy-os, HYPRLAND/STEAM switch back)
 steam mode    Guide+R1  (closes all apps)
 kill          Guide+Y   (works even over a frozen/fullscreen game)
+bar           Guide+B   (hide / show)
 terminal      Select+A  (new oxy-term window)
 menu          Select+B  (toggle; in menu: A open, B close, X pin, LB/RB letter, Y search)
 fullscreen    Select+X
+focus mode    Guide+X   (hide bar + maximize, no border; again to undo)
 close window  Select+Y  (graceful; Guide+Y kills)
 brightness    Select+D-pad Up/Down  (hold to repeat; works in games)
 volume        Select+D-pad Left/Right  (hold to repeat; works in games)
 power         Guide+D-pad Up/Down  (faster/slower profile; works in games)
 this sheet    Select+Start
+drag window   Guide + touch   (the window under the finger; floats a tiled one)
+resize window Select + touch  (from its bottom-right corner)
 
 # this sheet
 toggle        Mod+` / Mod+/ / Mod+F1

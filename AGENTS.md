@@ -106,8 +106,20 @@ gated:
   binds only see keyboards and mice, and InputPlumber publishes the
   handheld's controls as a virtual Xbox pad, so this reads that pad with
   python-evdev and dispatches the same actions as `bindings.lua`. The
-  shortcuts are listed in `keys.txt` under "Pocknix controller".
-- `Mod+Shift+G` (Steam game mode via `steamos-session-select gamescope`)
+  shortcuts are listed in `keys.txt` under "Pocknix controller". It also
+  reads the touchscreen (the `INPUT_PROP_DIRECT` device with MT axes):
+  while Guide is held a finger drags the window under it, while Select is
+  held it resizes that window from the bottom-right corner (`TouchDrag`).
+  Hyprland's own `Mod`+mouse drags only follow the pointer, which touch
+  never moves. While a chord button is held the touchscreen is grabbed
+  (`EVIOCGRAB`) so the touch reaches neither Hyprland nor the app; it is
+  only grabbed with no finger down and released once button and finger
+  are. Raw deltas are scaled to the panel and rotated by its `transform`;
+  with the panel off (external monitor) it drives the focused window, the
+  dark panel acting as a touchpad. A tiled window is floated first (exact
+  moves only apply to floating windows), and a resize sends exact size and
+  position because a relative resize grows around the centre.
+- `Mod+Shift+S` (Steam game mode via `steamos-session-select gamescope`)
   and `Mod+Shift+Up`/`Down` (power profile via `perf-profile.sh`), both
   `is_pocknix`, in `bindings.lua`.
 - `internal-panel-off.py` (`is_rp6`): AMOLED burn-in protection, disables
@@ -332,7 +344,7 @@ on an output yet), then on `scale_factor_changed` recomputes its layout at
 that scale, calls `set_buffer_scale`, and resizes itself if rounding moved
 the logical size.
 
-It is not a daemon: `Mod+grave` (plus `Mod+slash`, `Mod+F1` and `Mod+G`
+It is not a daemon: `Mod+grave` (plus `Mod+slash` and `Mod+F1`
 as fallbacks in case the host captures `Mod+grave`, as macOS does with
 Cmd+`) runs `pkill -x kolos-keys || kolos-keys`,
 so pressing it starts the process (shown) or kills it (hidden). Keep the
@@ -426,6 +438,15 @@ scale (`set_buffer_scale`, so text stays sharp at scale 2). Measured: about
   so normal typing doesn't show up here. `gamepad.rs` and `mediakeys.rs`
   share their device-node lookup and raw `struct input_event` reading
   through `evdev.rs`.
+- `SIGUSR1` hides the bar and `SIGUSR2` shows it (`Mod+G` focus mode, see
+  "Keybindings"); `SIGRTMIN+1` flips it (`Mod+B`, `pkill -RTMIN+1 -x
+  kolos-bar`, signal 35 with glibc): hiding destroys the layer surfaces, so the exclusive zone
+  goes with them, while the process, taskbar order and stats keep running;
+  showing creates one surface per output again, and an output plugged in
+  while hidden gets its bar on show. Explicit hide/show rather than a toggle
+  for focus mode, so it can't get out of step with the window it maximized. Read through a `signalfd` in the
+  calloop loop (signals blocked for normal delivery; `Command` children get
+  a reset mask), not an async signal handler.
 - Active Hyprland submap (`resize` on `Mod+N`, `move` on `Mod+M`), uppercased
   in amber, immediately left of the sysinfo group when one is active —
   otherwise nothing is drawn there. Sourced only from the event stream's
@@ -651,6 +672,21 @@ with the keyboard can leave the active window buried behind others.
   relied on alone" in `docs/user-stories.md`. Closing the focused window is
   `Mod+BackSpace` (was `Mod+Q`); the dwindle togglesplit bind is `Mod+X`
   (was `Mod+W`).
+- `Mod+Shift+X` switches tiling between dwindle and master. It's a Lua
+  function bind (`hl.bind` takes a function as well as a dispatcher) that
+  reads `hl.get_config("general.layout")` and sets the other one with
+  `hl.config`. Global rather than per workspace, and not saved: `hyprctl
+  reload` or a new session starts in dwindle again (`looknfeel.lua`).
+- `Mod+G` is focus mode (`kolos_focus_mode()` in `bindings.lua`, a Lua
+  function bind): it hides the bar (`pkill -USR1 -x kolos-bar`), drops
+  the focused window's border (`set_prop` `border_size` 0) and maximizes it
+  (`fullscreen({ mode = "maximized" })`), so it fills the whole screen
+  while the app still thinks it's an ordinary window. Pressed again on a
+  maximized window it undoes all three (`-USR2`, `border_size = "unset"`
+  for the configured default). `Mod+Shift+G` is real fullscreen, which
+  covers the bar and tells the app; it was on `Mod+G` before, which pushed
+  Pocknix's Steam game mode to `Mod+Shift+S`. The bar stays hidden until
+  focus mode is left on that window again, even if you switch workspaces.
 - `Mod+H` and `Mod+L` are *also* confirmed host-captured, but window-focus
   movement is bound three redundant ways in `bindings.lua`'s `focusKeys`
   table — arrow keys (`Mod+Left/Right/Up/Down`, the one scheme confirmed
@@ -668,7 +704,8 @@ with the keyboard can leave the active window buried behind others.
   used to run yazi (`foot yazi`), dropped since there's no yazi in this
   setup anymore; the key was then reused for files. The scratchpad workflow (`Mod+S`/`Shift+S`) was also dropped —
   freeing `Mod+S` up for the pseudo-tile toggle above.
-  `Mod+B` launches `$browser`, which now points at `brave-origin` (before
+  `Mod+Shift+B` launches `$browser` (it was `Mod+B` until that became the
+  bar toggle), which now points at `brave-origin` (before
   that `chromium`, `firefox`, and `zen-browser`; none is in any package list
   anymore). Chromium replaced Firefox to get rid of GTK, and Brave Origin
   replaced Chromium, see "No Qt, no GTK".

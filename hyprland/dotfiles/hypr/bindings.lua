@@ -1,7 +1,8 @@
 local mainMod = "SUPER"
 
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd(terminal .. " --working-directory=\"$(~/.config/hypr/terminal-cwd.sh)\""))
-hl.bind(mainMod .. " + B", hl.dsp.exec_cmd(browser))
+hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(browser))
+hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("pkill -RTMIN+1 -x kolos-bar")) -- hide/show the bar (it stays running)
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(editor))
 hl.bind(mainMod .. " + Z", hl.dsp.exec_cmd("zed"))
 hl.bind(mainMod .. " + Y", hl.dsp.exec_cmd(fm))
@@ -12,6 +13,12 @@ hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("~/.config/hypr/tile.sh"))
 hl.bind(mainMod .. " + D", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + S", hl.dsp.window.pseudo()) -- dwindle
 hl.bind(mainMod .. " + X", hl.dsp.layout("togglesplit")) -- dwindle only
+-- Switch tiling between dwindle (binary splits, Mod+X flips one) and master (one main window,
+-- the rest stacked beside it). Global, not per workspace; `hyprctl reload` goes back to dwindle.
+hl.bind(mainMod .. " + SHIFT + X", function()
+    local layout = hl.get_config("general.layout") == "master" and "dwindle" or "master"
+    hl.config({ general = { layout = layout } })
+end)
 hl.bind(mainMod .. " + grave", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-keys")) -- toggle cheatsheet (keys/)
 hl.bind(mainMod .. " + slash", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-keys")) -- same, fallback if the host captures Mod+grave
 -- Bound to the XF86 keysym, not "F1": hid_apple's fnmode=1 makes the bare
@@ -20,7 +27,26 @@ hl.bind(mainMod .. " + slash", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-key
 hl.bind(mainMod .. " + XF86MonBrightnessDown", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-keys")) -- same, F1 = traditional help key
 hl.bind(mainMod .. " + F1", hl.dsp.exec_cmd("pkill -x kolos-keys || kolos-keys")) -- same, on keyboards that send a real F1
 hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("$HOME/oxy-os/tools/desktop.sh")) -- oxy-os as a fullscreen window, no gamescope (oxy-os/tools/preview.sh is the gamescope-wrapped one)
-hl.bind(mainMod .. " + G", hl.dsp.window.fullscreen())
+-- Focus mode: hide the bar and maximize the focused window without a border (the app isn't told it's fullscreen); pressed again on that
+-- window, everything comes back. kolos-bar hides on SIGUSR1 and shows on SIGUSR2 (explicit, so it can't get out of step), staying alive.
+-- Global so `hyprctl repl 'kolos_focus_mode()'` can drive it too.
+function kolos_focus_mode()
+    local w = hl.get_active_window()
+    if not w then return end
+    local win = "address:" .. w.address
+    if w.fullscreen == 1 then
+        hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", window = win }))
+        hl.dispatch(hl.dsp.window.set_prop({ prop = "border_size", value = "unset", window = win }))
+        hl.exec_cmd("pkill -USR2 -x kolos-bar")
+    else
+        if w.fullscreen ~= 0 then hl.dispatch(hl.dsp.window.fullscreen({ window = win })) end -- leave real fullscreen first
+        hl.exec_cmd("pkill -USR1 -x kolos-bar")
+        hl.dispatch(hl.dsp.window.set_prop({ prop = "border_size", value = 0, window = win }))
+        hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", window = win }))
+    end
+end
+hl.bind(mainMod .. " + G", kolos_focus_mode)
+hl.bind(mainMod .. " + SHIFT + G", hl.dsp.window.fullscreen()) -- real fullscreen (covers the bar; the app is told)
 
 
 hl.bind(mainMod .. " + Tab", hl.dsp.window.cycle_next())
@@ -125,7 +151,7 @@ hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("~/.config/hypr/volume.sh up"), 
 if is_pocknix then
     -- Leave Hyprland for Pocknix's full Steam game-mode session (closes every open app).
     -- Steam's power menu > Switch to Desktop comes back.
-    hl.bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd("steamos-session-select gamescope"))
+    hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("steamos-session-select gamescope"))
     -- Power profile (pocknix-perfd, same as Steam's QAM): Mod+Shift+Up faster, Mod+Shift+Down slower.
     -- Mirrors the controller's Guide+D-pad Up/Down (same script); shows the kolos-osd pill.
     hl.bind(mainMod .. " + SHIFT + Up", hl.dsp.exec_cmd("~/.config/hypr/perf-profile.sh up"), { locked = true })
