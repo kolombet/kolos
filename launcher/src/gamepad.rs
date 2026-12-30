@@ -43,8 +43,8 @@ pub enum PadAction {
     Right,
     PageUp,
     PageDown,
-    Confirm, // A
-    Back,    // B
+    Confirm, // B (printed label; swapped from the usual A by request)
+    Back,    // A
     Pin,     // X
     Switch,  // Y: favourites <-> all apps
     Exit,    // Start
@@ -168,8 +168,8 @@ impl Gamepad {
                     other => other,
                 };
                 let action = match code {
-                    BTN_SOUTH => PadAction::Confirm,
-                    BTN_EAST => PadAction::Back,
+                    BTN_EAST => PadAction::Confirm, // printed B opens the app
+                    BTN_SOUTH => PadAction::Back, // printed A closes the launcher
                     BTN_WEST => PadAction::Pin,
                     BTN_NORTH => PadAction::Switch,
                     BTN_TL => PadAction::PageUp,

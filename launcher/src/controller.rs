@@ -368,7 +368,7 @@ impl App {
         self.draw_tab_strip(img, width, padding, font_size);
         let footer = padding + font_size as u32;
         self.font.render(
-            "A open  B close  X pin  LB/RB tab  Y search",
+            "B open  A close  X pin  LB/RB tab  Y search",
             &colors.prompt,
             img,
             padding,
